@@ -67,8 +67,6 @@ if ((e.held & INPUT_ENCODER) && e.delta) { /* 按住旋转 */ }
 .\test.ps1
 ```
 
-两个脚本均不连接硬件。build.ps1 可用 -CubeF4 指定包路径，-Target 单独构建。panel 与 panel-lcd 位于 SRAM 0x20008000，panel-flash 仅占 Flash 第 0 扇区，cv6 是独立 SRAM 镜像。[panel.py](panel.py) 拒绝 cv6 镜像，check 只检查文件，monitor 只监听，ram 和 lcd 分别加载两个临时面板版本，flash 只接受已核实的原灯效、首版面板或当前同版固件，先备份旧扇区再写入和回读。下载动作需要 SW1 在 ON，普通启动在 OFF。
+两个脚本均不连接硬件。build.ps1 可用 -CubeF4 指定包路径，-Target 单独构建。panel 与 panel-lcd 位于 SRAM 0x20008000，panel-flash 仅占 Flash 第 0 扇区，cv6 是独立 SRAM 镜像。[panel.py](panel.py) 拒绝 cv6 镜像，check 只检查文件，monitor 只监听，ram 和 lcd 分别加载两个临时面板版本，flash 会核对首扇区指纹，拒绝覆盖未知固件，跳过相同固件。写入后回读整个首扇区校验。下载动作需要 SW1 在 ON，普通启动在 OFF。
 
-[当前烧录和运行记录](logs/flash-with-drivers.log) · [首版面板备份](backup/sector0-before-1798020792224885300.bin) · [首版面板运行记录](logs/panel.log) · [原灯效扇区备份](backup/sector0-ws-pride-1798020484886562000.bin)
-
-
+版本由本地 Git 管理，烧录不生成备份文件。5976d46 对应已上板的面板固件，含未启动的电源控制库。

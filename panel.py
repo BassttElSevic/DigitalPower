@@ -13,8 +13,12 @@ sys.path.insert(0, str(HERE.parent / "mp2984-6v-cv"))
 import run as cv
 from run import board
 
-OLD_PANEL_SECTOR = "71aedc1eff460f09a0f0feaf15bd96da5466ab061619eeafd7cdeb8f30e5d72f"
-LED_SHA = "b5f05cfd50ec2d2197461b0b328da81218bf32d8c3a305ed7761d9c0c80359d4"
+# SHA-256 of the full 16 KiB first sector, including erased padding.
+KNOWN_SECTORS = {
+    "448768d9742b0dca5019afbd23c191743cb15450365564b3edbb26378312b900",  # ws-pride
+    "71aedc1eff460f09a0f0feaf15bd96da5466ab061619eeafd7cdeb8f30e5d72f",  # panel only
+    "3568119eae7545428455b2bf0230b157ca6e1e892be73f729f83e5413d8c45c4",  # 5976d46
+}
 BLANK = b"\xff" * board.SECTOR_SIZE
 
 
@@ -64,11 +68,7 @@ def read_known_sector(port, target):
     board.reset(port)
     board.identify(port)
     before = board.read_flash(port, board.SECTOR_SIZE)
-    old = (HERE.parent / "ws-pride/build/led.bin").read_bytes()
-    if hashlib.sha256(old).hexdigest() != LED_SHA:
-        raise RuntimeError("Old ws-pride image has changed")
-    if (before not in (old.ljust(board.SECTOR_SIZE, b"\xff"), target)
-            and hashlib.sha256(before).hexdigest() != OLD_PANEL_SECTOR):
+    if before != target and hashlib.sha256(before).hexdigest() not in KNOWN_SECTORS:
         raise RuntimeError("Not the expected ws-pride or panel firmware. No overwrite.")
     return before
 
@@ -78,14 +78,6 @@ def flash(port, data, before):
     if before == target:
         print("Sector already matches the verified image")
         return
-    folder = HERE / "backup"
-    folder.mkdir(exist_ok=True)
-    backup = folder / f"sector0-before-{time.time_ns()}.bin"
-    with backup.open("xb") as f:
-        f.write(before)
-    if backup.read_bytes() != before:
-        raise RuntimeError("Backup verification failed")
-    print("Original verified:", backup, flush=True)
     port.timeout = 5
     board.command(port, 0x44)
     board.send_ack(port, board.checked(struct.pack(">HH", 0, 0)))
