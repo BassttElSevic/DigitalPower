@@ -4,17 +4,17 @@
 
 ## 当前烧入的面板版
 
-[panel-flash.bin](build/panel-flash.bin) 从 0x08000000 启动。烧录后将 SW1 拨到 OFF，下一次上电或复位从 Flash 启动。默认粉紫蓝渐变，三个按键按元件面从左至右分配。按键、编码器和串口都没有启动电源的路径。Flash 保留 CAN、LCD、三路 INA236、MP2984、I²C、LED、按键、串口和电源服务接口。当前只开启串口、按键、旋钮和灯效。CAN1、屏幕 SPI2 和电源 I²C 都不初始化。SW1 只选择 MCU 启动方式，无法断开主输入。维修时保持只有 USB 供电。
+[panel-flash.bin](build/panel-flash.bin) 从 0x08000000 启动。烧录后将 SW1 拨到 OFF，下一次上电或复位从 Flash 启动。上电三灯同为红色，三个按键按元件面从左至右分配。按键、编码器和串口都没有启动电源的路径。Flash 保留 CAN、LCD、三路 INA236、MP2984、I²C、LED、按键、串口和电源服务接口。当前只开启串口、按键、旋钮和灯效。CAN1、屏幕 SPI2 和电源 I²C 都不初始化。SW1 只选择 MCU 启动方式，无法断开主输入。维修时保持只有 USB 供电。
 
 | 操作 | 演示功能 | 引脚 |
 |---|---|---|
 | 左键 SW3 | 粉紫蓝渐变 | PA7 |
 | 中键 SW5 | 呼吸 | PC4 |
 | 右键 SW6 | 彩虹 | PC5 |
-| SW4 旋转 | 顺时针增亮，每格 5%，范围 0～100%，初始 100% | PA6 A、PA4 B |
-| SW4 按压 | 开关三颗 RGB 灯，保留亮度和模式 | PA5 |
+| SW4 旋转 | 每格改变 12° 色相，30 格一圈，逆时针反向选色 | PA6 A、PA4 B |
+| SW4 按压 | 开关三颗 RGB 灯，保留颜色和模式 | PA5 |
 
-演示映射集中在 [App/panel.c](App/panel.c)。按下旋钮只影响灯。亮度为 0 时右旋恢复。LED1、LED2 是硬件指示灯，不在三颗可编程灯内。
+演示映射集中在 [App/panel.c](App/panel.c)。手动模式三灯同色，停转保持。顺时针从红色依次经过黄、绿、青、蓝和品红，每 5 格到下一个主色。按任意灯效键启动动画，再转旋钮会从上次手选颜色继续。关灯时旋转可预选颜色。LED1、LED2 是硬件指示灯，不在三颗可编程灯内。
 
 ## 按功能修改
 
@@ -25,7 +25,7 @@
 | 按键和旋钮对灯的作用 | [App/panel.c](App/panel.c)，纯状态变换，不操作硬件 |
 | 去抖、方向和每格边沿数 | [Drivers/Input/input.c](Drivers/Input/input.c) |
 | 扫描周期与事件队列 | [Services/input_events.c](Services/input_events.c) |
-| 面板动作与刷新 | [App/panel_task.c](App/panel_task.c) |
+| 面板任务调度与灯光输出 | [App/panel_task.c](App/panel_task.c)、[App/panel_lights.c](App/panel_lights.c) |
 | 渐变曲线、调色 | [Drivers/LED/led_effect.c](Drivers/LED/led_effect.c) |
 | 面板串口格式 | [App/console.c](App/console.c) |
 | 屏幕到货后的页面 | [App/display.c](App/display.c)，当前仅留测试色条，Flash 不创建此任务 |
@@ -71,7 +71,7 @@ if ((e.held & INPUT_ENCODER) && e.delta) { /* 按住旋转 */ }
 | panel_task | 2 | 每 10 ms 消费事件、刷新灯效，面板版独占串口输出 |
 | lcd_task | 1 | 仅 panel-lcd，初始化并显示色条后挂起 |
 
-- [串口](BSP/uart.h) 使用 USART1 PA9/PA10，115200 8N1。发送有超时，接收中断写入环形缓冲。面板每秒发送 `PANEL 模式 亮度 队列累计丢失 DMA累计错误 扫描累计次数`，模式 0、1、2 对应渐变、呼吸、彩虹。事件为 `INPUT 按下 松开 保持 位移`，掩码 1、2、4、8 对应三个按键和旋钮按压。
+- [串口](BSP/uart.h) 使用 USART1 PA9/PA10，115200 8N1。发送有超时，接收中断写入环形缓冲。面板每秒发送 `PANEL 模式 亮度 队列累计丢失 DMA累计错误 扫描累计次数`，模式 0、1、2、3 对应渐变、呼吸、彩虹、手动选色。事件为 `INPUT 按下 松开 保持 位移`，掩码 1、2、4、8 对应三个按键和旋钮按压。
 - [LCD](Drivers/LCD/lcd.h) 按本地 TB147-01-08-B 蓝板 ST7789P3、172×320 编写。SPI2 PB13/PB15，PC6/PC7/PC8 分别接 RES/DC/CS。U15 第 8 脚固定接 3V3，无软件背光调节。仅在确认模块匹配后选用，SPI 写成功不能确认屏幕有画面。
 - [CAN](Drivers/CAN/can.h) 预留 PA11/PA12，默认未启用。支持经典 CAN 只听、静默回环和正常模式，轮询收发，无自动重发。收发器和实际波特率容差未测试。
 - [INA236](Drivers/INA236/ina236.h) 使用 I²C3 PA8/PC9，U3 输入 0x40、U18 输出 0x41、U19 低侧开关采样 0x43，地址依据 [TI INA236 手册第 16 页](https://www.ti.com/lit/ds/symlink/ina236.pdf#page=16)。先调用 INA236_Init 验证量程，再读取 mV 和有符号 µA。U19 的 IN− 接地，不能用作输出电压；默认不读取它。

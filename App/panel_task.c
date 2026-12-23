@@ -16,23 +16,11 @@ void PanelTask_Init(bool use_led, bool use_console)
     if (leds) LED_Init();
 }
 
-static bool update_lights(PanelState old, PanelState state)
-{
-    if (!state.enabled) {
-        if (!old.enabled) return true;
-        LED_EffectStop();
-        return LED_Off();
-    }
-    if (!old.enabled || old.effect != state.effect) LED_EffectStart(state.effect);
-    LED_SetBrightness(state.brightness);
-    return LED_EffectTick();
-}
-
 void panel_task(void *unused)
 {
     (void)unused;
-    PanelState state = { EFFECT_PRIDE, 100, true };
-    if (leds) LED_EffectStart(state.effect);
+    PanelState state = PANEL_INITIAL_STATE;
+    PanelState shown = {0};
     if (logging) {
         BSP_SleepMs(60);
         Console_Start();
@@ -41,16 +29,16 @@ void panel_task(void *unused)
     unsigned frames = 0, led_errors = 0;
     for (;;) {
         InputEvent_t event;
-        PanelState old = state;
         for (unsigned i = 0; i < INPUT_QUEUE_DEPTH && InputEvents_Take(&event); ++i) {
             Panel_Apply(&state, event);
             if (logging) Console_Input(event);
         }
-        if (leds && !update_lights(old, state)) ++led_errors;
+        if (leds && !Panel_Show(&shown, state)) ++led_errors;
         if (logging) {
             Console_Flush();
             if (frames++ % 100 == 0)
-                Console_Status(state.effect, state.enabled ? state.brightness : 0, led_errors);
+                Console_Status(state.manual ? PANEL_MANUAL : state.effect,
+                               state.enabled ? 100 : 0, led_errors);
         }
         vTaskDelayUntil(&last, pdMS_TO_TICKS(LED_EFFECT_PERIOD_MS));
     }

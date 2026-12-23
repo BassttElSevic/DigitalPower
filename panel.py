@@ -15,6 +15,7 @@ from run import board
 
 # SHA-256 of the full 16 KiB first sector, including erased padding.
 KNOWN_SECTORS = {
+    "ffff0d9c0f05e1e0c731c65022bff449b7e01ccd9f36b5a287c3d4f569d7fb4d",  # encoder color wheel
     "448768d9742b0dca5019afbd23c191743cb15450365564b3edbb26378312b900",  # ws-pride
     "71aedc1eff460f09a0f0feaf15bd96da5466ab061619eeafd7cdeb8f30e5d72f",  # panel only
     "e78e2bbd86dfbcbcf15ed5d09e2953598c3166a958a5207d941a76fcf78bf8f8",  # all peripheral APIs
@@ -110,7 +111,7 @@ def monitor(port, reports=5):
         if not line.startswith(b"PANEL "):
             continue
         effect, level, lost, errors, scans = map(int, line.split()[1:])
-        if not (0 <= effect <= 2 and 0 <= level <= 100 and lost == errors == 0):
+        if not (0 <= effect <= 3 and 0 <= level <= 100 and lost == errors == 0):
             raise RuntimeError("Panel status failure")
         if last is not None and not 980 <= (scans - last) % 2**32 <= 1020:
             raise RuntimeError("Unexpected input scan cadence")
