@@ -4,7 +4,7 @@
 
 ## 当前烧入的面板版
 
-[panel-flash.bin](build/panel-flash.bin) 从 0x08000000 启动。烧录后将 SW1 拨到 OFF，下一次上电或复位从 Flash 启动。默认粉紫蓝渐变，三个按键按元件面从左至右分配。按键、编码器和串口都没有启动电源的路径。Flash 中保留电源服务、MP2984、INA236 和 I²C 函数。App_Init() 不初始化 I²C，不创建 power_task，仅创建 scan_task 和 panel_task。构建时先在未强制保留函数的情况下链接并检查可达符号，再用链接器 -u 保留电源接口。SW1 只选择 MCU 启动方式，无法断开主输入。维修时保持只有 USB 供电。
+[panel-flash.bin](build/panel-flash.bin) 从 0x08000000 启动。烧录后将 SW1 拨到 OFF，下一次上电或复位从 Flash 启动。默认粉紫蓝渐变，三个按键按元件面从左至右分配。按键、编码器和串口都没有启动电源的路径。Flash 保留 CAN、LCD、三路 INA236、MP2984、I²C、LED、按键、串口和电源服务接口。当前只开启串口、按键、旋钮和灯效。CAN1、屏幕 SPI2 和电源 I²C 都不初始化。SW1 只选择 MCU 启动方式，无法断开主输入。维修时保持只有 USB 供电。
 
 | 操作 | 演示功能 | 引脚 |
 |---|---|---|
@@ -16,9 +16,28 @@
 
 演示映射集中在 [App/panel.c](App/panel.c)。按下旋钮只影响灯。亮度为 0 时右旋恢复。LED1、LED2 是硬件指示灯，不在三颗可编程灯内。
 
+## 按功能修改
+
+启动选择集中在 [App_Init](App/app.c)。BSP_Init 负责时钟、GPIO 端口时钟和微秒时基。面板 Flash 构建中 start_can、start_lcd 和 start_power 均为 false。独立的 panel-lcd 和 cv6 临时测试构建分别设置 WITH_LCD 和 CV6，只有 App_Init 使用这两个标志。电源测试独占串口，面板日志随之关闭。
+
+| 修改内容 | 文件 |
+|---|---|
+| 按键和旋钮对灯的作用 | [App/panel.c](App/panel.c)，纯状态变换，不操作硬件 |
+| 去抖、方向和每格边沿数 | [Drivers/Input/input.c](Drivers/Input/input.c) |
+| 扫描周期与事件队列 | [Services/input_events.c](Services/input_events.c) |
+| 面板动作与刷新 | [App/panel_task.c](App/panel_task.c) |
+| 渐变曲线、调色 | [Drivers/LED/led_effect.c](Drivers/LED/led_effect.c) |
+| 面板串口格式 | [App/console.c](App/console.c) |
+| 屏幕到货后的页面 | [App/display.c](App/display.c)，当前仅留测试色条，Flash 不创建此任务 |
+| 屏幕指令或 SPI 引脚 | [LCD 驱动](Drivers/LCD)，与页面分离 |
+| CAN 位时序、收发和编解码 | [CAN 驱动](Drivers/CAN)，未绑定面板或电源协议 |
+| 电源保护和运行流程 | [Services/power.c](Services/power.c)，PC10 中断脚单独放在 MP2984 驱动中 |
+
+[Flash 接口清单](Config/flash_api.txt) 决定哪些函数即使未调用也要保留。新增需常驻的接口时，将函数名加入清单即可。链接器通过 --require-defined 保留并校验这些入口，panel.py 按同一清单核对 ELF。构建还会生成不强制保留的 panel-reachable.elf，用于检查正常启动路径是否意外调用电源代码。
+
 ## 驱动接口
 
-在 [App/app.c](App/app.c) 的 panel_task 内使用 [led.h](Drivers/LED/led.h) 和 [led_effect.h](Drivers/LED/led_effect.h)。LED_Init 在启动时调用一次。手动配色先停止自动灯效，修改缓存后统一发送，避免同一帧被多次刷新。要持续显示静态色，须让应用保持手动模式，不再调用 LED_EffectStart。
+在 [App/panel_task.c](App/panel_task.c) 的 panel_task 内使用 [led.h](Drivers/LED/led.h) 和 [led_effect.h](Drivers/LED/led_effect.h)。LED_Init 在启动时调用一次。手动配色先停止自动灯效，修改缓存后统一发送，避免同一帧被多次刷新。要持续显示静态色，须让应用保持手动模式，不再调用 LED_EffectStart。
 
 ```c
 LED_EffectStop();

@@ -8,6 +8,7 @@ enum {
 
 int MP2984_Read(unsigned reg);
 int MP2984_GetStatus(void);
+void MP2984_InitInterruptPin(void);
 bool MP2984_InterruptLow(void);
 bool MP2984_Disable(void);
 bool MP2984_EnableCV6(void);

@@ -17,6 +17,7 @@ from run import board
 KNOWN_SECTORS = {
     "448768d9742b0dca5019afbd23c191743cb15450365564b3edbb26378312b900",  # ws-pride
     "71aedc1eff460f09a0f0feaf15bd96da5466ab061619eeafd7cdeb8f30e5d72f",  # panel only
+    "e78e2bbd86dfbcbcf15ed5d09e2953598c3166a958a5207d941a76fcf78bf8f8",  # all peripheral APIs
     "3568119eae7545428455b2bf0230b157ca6e1e892be73f729f83e5413d8c45c4",  # 5976d46
 }
 BLANK = b"\xff" * board.SECTOR_SIZE
@@ -40,10 +41,10 @@ def image(name):
         reachable = subprocess.check_output(["arm-none-eabi-nm", HERE / "build/panel-reachable.elf"], text=True)
         if any(word in reachable for word in forbidden) or "power_task" in symbols:
             raise RuntimeError("Power task or power call reachable from panel")
-        required = {"I2C_Init", "MP2984_EnableCV6", "MP2984_Disable", "MP2984_ConfigureCV6",
-                    "INA236_Init", "INA236_CurrentUa", "Power_HoldCV6", "Power_GetData",
-                    "Telemetry_Session", "scan_task", "panel_task"}
-        defined = {line.split()[-1] for line in symbols.splitlines() if len(line.split()) == 3}
+        required = set((HERE / "Config/flash_api.txt").read_text("ascii").split())
+        required.update(("scan_task", "panel_task"))
+        defined = {parts[2] for line in symbols.splitlines()
+                   if len(parts := line.split()) == 3 and parts[1] in ("T", "t")}
         if required - defined:
             raise RuntimeError(f"Missing functions: {required - defined}")
     elif any(word in symbols for word in forbidden) or b"CV6" in data:

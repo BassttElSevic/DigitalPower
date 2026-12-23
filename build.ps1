@@ -39,8 +39,8 @@ try {
                 throw "Unexpected power path in panel startup or tasks"
             }
             # Force retention of dormant APIs without registering callbacks or tasks.
-            $retain = @('-Wl,-u,I2C_Init,-u,Telemetry_Session,-u,Power_GetData',
-                        '-Wl,-u,INA236_CurrentUa,-u,MP2984_InterruptLow')
+            $api = (Get-Content Config/flash_api.txt -Raw).Trim() -split '\s+'
+            $retain = foreach ($symbol in $api) { "-Wl,--require-defined=$symbol" }
         }
         & arm-none-eabi-gcc @flags $link "-DCV6=$power" "-DWITH_LCD=$lcd" @src @retain "-Wl,-Map=build/$name.map" -o "build/$name.elf"
         if ($LASTEXITCODE) { throw "Compilation failed for $name" }

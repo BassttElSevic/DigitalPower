@@ -1,7 +1,6 @@
 #include "i2c.h"
 #include "pins.h"
 #include "bsp.h"
-#include "mp2984.h"
 
 static void bus_init(I2C_TypeDef *b)
 {
@@ -19,8 +18,6 @@ void I2C_Init(void)
     RCC->APB1ENR |= mask;
     RCC->APB1RSTR |= RCC_APB1RSTR_I2C1RST | RCC_APB1RSTR_I2C3RST;
     RCC->APB1RSTR &= ~(RCC_APB1RSTR_I2C1RST | RCC_APB1RSTR_I2C3RST);
-    GPIOC->MODER &= ~(3U << 20); /* PC10 INT, external pull-up */
-    GPIOC->PUPDR &= ~(3U << 20);
     BSP_PinAF(GPIOB, 8, 4, true);  /* U1 SCL / SDA */
     BSP_PinAF(GPIOB, 9, 4, true);
     BSP_PinAF(GPIOA, 8, 4, true);  /* U3/U18/U19 SCL0 / SDA0 */
@@ -28,8 +25,6 @@ void I2C_Init(void)
     bus_init(I2C1);
     bus_init(I2C3);
 }
-
-bool MP2984_InterruptLow(void) { return !(GPIOC->IDR & (1U << 10)); }
 
 static bool ready(I2C_TypeDef *b)
 {

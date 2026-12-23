@@ -1,5 +1,4 @@
 #include "bsp.h"
-#include "uart.h"
 #include "stm32f412rx.h"
 #include "FreeRTOS.h"
 #include "task.h"
@@ -36,7 +35,6 @@ void BSP_Init(void)
     TIM5->ARR = UINT32_MAX;
     TIM5->EGR = TIM_EGR_UG;
     TIM5->CR1 = TIM_CR1_CEN;
-    UART_Init();
 }
 
 uint32_t BSP_Micros(void) { return TIM5->CNT; }
