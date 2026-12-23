@@ -1,4 +1,6 @@
-#include "panel.h"
+#include "board_tests.h"
+#include "lcd.h"
+#include <string.h>
 #include "led.h"
 #include "ws2812b.h"
 #include <assert.h>
@@ -15,6 +17,33 @@ bool WS2812_Send(const uint32_t rgb[LED_COUNT])
     if (fail) return false;
     color = rgb[0];
     if (check_all) assert(color == rgb[1] && color == rgb[2]);
+    return true;
+}
+
+/* Verify the optional test page without asserting any SPI pins. */
+static unsigned lcd_calls;
+static bool lcd_present;
+bool LCD_Init(void) { ++lcd_calls; return lcd_present; }
+bool LCD_Clear(uint32_t color)
+{
+    assert(lcd_calls == 1 && color == COLOR_BLACK);
+    ++lcd_calls;
+    return true;
+}
+bool LCD_DrawString(unsigned x, unsigned y, const char *text, uint32_t fg, uint32_t bg)
+{
+    assert(lcd_calls == 2 && x == 8 && y == 12 && !strcmp(text, "DigitalPower"));
+    assert(fg == COLOR_WHITE && bg == COLOR_BLACK);
+    ++lcd_calls;
+    return true;
+}
+bool LCD_FillRect(unsigned x, unsigned y, unsigned w, unsigned h, uint32_t color)
+{
+    static const uint32_t bars[] = { COLOR_PINK, COLOR_PURPLE, COLOR_BLUE };
+    unsigned i = lcd_calls - 3;
+    assert(i < 3 && color == bars[i]);
+    assert(x == 8 + 52*i && y == 40 && w == 52 && h == 24);
+    ++lcd_calls;
     return true;
 }
 

@@ -1,5 +1,5 @@
 #include "panel_task.h"
-#include "panel.h"
+#include "board_tests.h"
 #include "console.h"
 #include "input_events.h"
 #include "led.h"

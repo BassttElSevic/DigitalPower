@@ -14,7 +14,9 @@
 | SW4 旋转 | 每格改变 12° 色相，30 格一圈，逆时针反向选色 | PA6 A、PA4 B |
 | SW4 按压 | 开关三颗 RGB 灯，保留颜色和模式 | PA5 |
 
-演示映射集中在 [App/panel.c](App/panel.c)。手动模式三灯同色，停转保持。顺时针从红色依次经过黄、绿、青、蓝和品红，每 5 格到下一个主色。按任意灯效键启动动画，再转旋钮会从上次手选颜色继续。关灯时旋转可预选颜色。LED1、LED2 是硬件指示灯，不在三颗可编程灯内。
+演示映射集中在 [App/board_tests.c](App/board_tests.c)。手动模式三灯同色，停转保持。顺时针从红色依次经过黄、绿、青、蓝和品红，每 5 格到下一个主色。按任意灯效键启动动画，再转旋钮会从上次手选颜色继续。关灯时旋转可预选颜色。LED1、LED2 是硬件指示灯，不在三颗可编程灯内。
+
+板上演示逻辑统一写在 [App/board_tests.c](App/board_tests.c)。面板任务取出事件后调用 Panel_Apply，随后用 Panel_Show 刷新灯。LCD 测试任务单独调用 BoardTest_LCD。电脑端的断言和模拟设备留在 Tests 目录，电源控制和保护仍在 Services 目录。
 
 ## 按功能修改
 
@@ -22,13 +24,13 @@
 
 | 修改内容 | 文件 |
 |---|---|
-| 按键和旋钮对灯的作用 | [App/panel.c](App/panel.c)，纯状态变换，不操作硬件 |
+| 按键和旋钮对灯的作用 | [App/board_tests.c](App/board_tests.c) 中的 Panel_Apply 和 Panel_Color |
 | 去抖、方向和每格边沿数 | [Drivers/Input/input.c](Drivers/Input/input.c) |
 | 扫描周期与事件队列 | [Services/input_events.c](Services/input_events.c) |
-| 面板任务调度与灯光输出 | [App/panel_task.c](App/panel_task.c)、[App/panel_lights.c](App/panel_lights.c) |
+| 面板任务调度与灯光输出 | [App/panel_task.c](App/panel_task.c)、[Panel_Show](App/board_tests.c) |
 | 渐变曲线、调色 | [Drivers/LED/led_effect.c](Drivers/LED/led_effect.c) |
 | 面板串口格式 | [App/console.c](App/console.c) |
-| 屏幕到货后的页面 | [App/display.c](App/display.c)，当前仅留测试色条，Flash 不创建此任务 |
+| 屏幕到货后的页面 | [App/display.c](App/display.c)，测试色条在 [BoardTest_LCD](App/board_tests.c)，Flash 不创建此任务 |
 | 屏幕指令或 SPI 引脚 | [LCD 驱动](Drivers/LCD)，与页面分离 |
 | CAN 位时序、收发和编解码 | [CAN 驱动](Drivers/CAN)，未绑定面板或电源协议 |
 | 电源保护和运行流程 | [Services/power.c](Services/power.c)，PC10 中断脚单独放在 MP2984 驱动中 |
