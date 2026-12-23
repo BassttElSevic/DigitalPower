@@ -1,8 +1,8 @@
 #include "stm32f412rx.h"
 #include "FreeRTOS.h"
 #include "task.h"
-#include "bsp.h"
-#include "app.h"
+
+int main(void);
 
 extern uint32_t _estack, _sidata, _sdata, _edata, _sbss, _ebss;
 void Reset_Handler(void);
@@ -67,9 +67,6 @@ void Reset_Handler(void)
     for (uint32_t *p = &_sdata; p < &_edata; ++p) *p = *src++;
     for (uint32_t *p = &_sbss; p < &_ebss; ++p) *p = 0;
 
-    BSP_Init();
-    App_Init();
-    vTaskStartScheduler();
+    (void)main();
     System_Halt();
 }
-

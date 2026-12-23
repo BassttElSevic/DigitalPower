@@ -1,12 +1,23 @@
-#include "panel_task.h"
+#include "app.h"
 #include "board_tests.h"
+#include "bsp.h"
 #include "console.h"
+#include "display.h"
 #include "input_events.h"
 #include "led.h"
-#include "bsp.h"
+#include "panel_task.h"
 #include "FreeRTOS.h"
 #include "task.h"
 
+int main(void)
+{
+    BSP_Init();
+    App_Init();
+    vTaskStartScheduler();
+    System_Halt();
+}
+
+/* App_Init selects the tasks. The tests run only after the scheduler starts. */
 static bool leds, logging;
 
 void PanelTask_Init(bool use_led, bool use_console)
@@ -42,4 +53,12 @@ void panel_task(void *unused)
         }
         vTaskDelayUntil(&last, pdMS_TO_TICKS(LED_EFFECT_PERIOD_MS));
     }
+}
+
+void lcd_task(void *unused)
+{
+    (void)unused;
+    bool ok = BoardTest_LCD();
+    Console_Post(ok ? "LCD SPI OK\r\n" : "LCD SPI ERROR\r\n");
+    for (;;) vTaskSuspend(NULL);
 }

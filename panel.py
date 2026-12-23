@@ -15,6 +15,7 @@ from run import board
 
 # SHA-256 of the full 16 KiB first sector, including erased padding.
 KNOWN_SECTORS = {
+    "1bbedbb922e3d4008143b1e4f4be74dccd0c87d8a6e075fe64ef5c93f0049a77",  # main + board tests
     "ffff0d9c0f05e1e0c731c65022bff449b7e01ccd9f36b5a287c3d4f569d7fb4d",  # encoder color wheel
     "448768d9742b0dca5019afbd23c191743cb15450365564b3edbb26378312b900",  # ws-pride
     "71aedc1eff460f09a0f0feaf15bd96da5466ab061619eeafd7cdeb8f30e5d72f",  # panel only
@@ -43,7 +44,7 @@ def image(name):
         if any(word in reachable for word in forbidden) or "power_task" in symbols:
             raise RuntimeError("Power task or power call reachable from panel")
         required = set((HERE / "Config/flash_api.txt").read_text("ascii").split())
-        required.update(("scan_task", "panel_task"))
+        required.update(("main", "App_Init", "scan_task", "panel_task", "Panel_Apply", "Panel_Show"))
         defined = {parts[2] for line in symbols.splitlines()
                    if len(parts := line.split()) == 3 and parts[1] in ("T", "t")}
         if required - defined:
