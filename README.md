@@ -2,6 +2,12 @@
 
 2026-12-22 版数字电源，寄存器驱动，FreeRTOS 10.3.1，GCC ARM_CM4F 移植。原来的 ws-pride、mp2984-6v-cv 等验证工程保持独立。
 
+## 许可证
+
+本项目的原创代码和文档采用 [MIT + NO CLAUDE（MITNC-1.0）](LICENSE)。第 2 条列出了对 Anthropic 及其关联方的授权限制。
+
+商秋提供的[数字字模](Drivers/LCD/digits_40x64.inc)和[字母字模](App/iris_letters.inc)保留原有的 [MIT 许可证](Drivers/LCD/LICENSE-font.txt)。
+
 ## 当前烧入的面板版
 
 [panel-flash.bin](build/panel-flash.bin) 从 0x08000000 启动。烧录后将 SW1 拨到 OFF，下一次上电或复位从 Flash 启动。上电三灯同为红色，三个按键按元件面从左至右分配。按键、编码器和串口都没有启动电源的路径。Flash 保留 CAN、LCD、三路 INA236、MP2984、I²C、LED、按键、串口和电源服务接口。当前只开启串口、按键、旋钮和灯效。CAN1、屏幕 SPI2 和电源 I²C 都不初始化。SW1 只选择 MCU 启动方式，无法断开主输入。维修时保持只有 USB 供电。
