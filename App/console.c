@@ -24,7 +24,7 @@ void Console_Flush(void)
 
 void Console_Start(void) { UART_SendString("PANEL_RTOS\r\n"); }
 
-void Console_Art(unsigned phase, uint32_t frames, uint32_t full_us, uint32_t lake_us)
+void Console_Art(unsigned phase, uint32_t frames, uint32_t full_us, uint32_t flow_us, uint32_t pixels)
 {
     UART_SendString("ART ");
     UART_SendUInt(phase);
@@ -33,7 +33,9 @@ void Console_Art(unsigned phase, uint32_t frames, uint32_t full_us, uint32_t lak
     UART_SendString("\r\nLCD_US ");
     UART_SendUInt(full_us);
     UART_SendByte(' ');
-    UART_SendUInt(lake_us);
+    UART_SendUInt(flow_us);
+    UART_SendString("\r\nLCD_PX ");
+    UART_SendUInt(pixels);
     UART_SendString("\r\n");
 }
 

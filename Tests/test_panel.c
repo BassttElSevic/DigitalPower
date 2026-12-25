@@ -1,6 +1,6 @@
 #include "board_tests.h"
 #include "lcd.h"
-#include "orbit.h"
+#include "iris.h"
 #include <string.h>
 #include "led.h"
 #include "ws2812b.h"
@@ -57,22 +57,54 @@ bool LCD_FillRect(unsigned x, unsigned y, unsigned w, unsigned h, uint32_t color
     return true;
 }
 
-/* Only the host keeps whole frames. The device supplies one row per call. */
-static uint16_t image[LCD_HEIGHT][LCD_WIDTH];
-static unsigned first;
+/* Keep the simulated panel across differential updates. A second destination
+ * gets a fresh, independent full redraw of the same state for comparison. */
+enum { AREA = LCD_WIDTH * LCD_HEIGHT };
+typedef uint16_t Frame[LCD_HEIGHT][LCD_WIDTH];
+static Frame image, reference;
+static bool full_render;
+static unsigned sent, windows;
+static uint8_t covered[LCD_HEIGHT][LCD_WIDTH];
+
+static void begin_frame(bool full)
+{
+    sent = windows = 0;
+    full_render = full;
+    memset(covered, 0, sizeof covered);
+}
+
+static void check_coverage(void)
+{
+    assert(sent == AREA);
+    for (unsigned y = 0; y < LCD_HEIGHT; ++y)
+        for (unsigned x = 0; x < LCD_WIDTH; ++x) assert(covered[y][x]);
+}
+
 bool LCD_Render(unsigned x, unsigned y, unsigned w, unsigned h, LCD_RowFn draw, void *ctx)
 {
-    assert(x == 0 && w == LCD_WIDTH && y+h == LCD_HEIGHT);
-    first = y;
-    if (fail) return false;
-    for (; y < LCD_HEIGHT; ++y) draw(image[y], 0, y, LCD_WIDTH, ctx);
+    assert(draw && x < LCD_WIDTH && w && w <= LCD_WIDTH - x);
+    assert(y < LCD_HEIGHT && h && h <= LCD_HEIGHT - y);
+    ++windows;
+    for (unsigned i = y; i < y+h; ++i) {
+        /* The callback receives absolute coordinates but a local output span. */
+        uint16_t line[LCD_WIDTH + 2];
+        memset(line, full_render ? 0xff : 0, sizeof line);
+        line[0] = 0x1234;
+        line[w+1] = 0xabcd;
+        draw(line+1, x, i, w, ctx);
+        assert(line[0] == 0x1234 && line[w+1] == 0xabcd);
+        memcpy(&(full_render ? reference : image)[i][x], line+1, w * sizeof *line);
+        memset(&covered[i][x], 1, w);
+        sent += w;
+        if (fail) return false; /* SPI error after some pixels reached the panel. */
+    }
     return true;
 }
 
 static void preview(unsigned phase)
 {
     char path[48];
-    snprintf(path, sizeof path, "build/orbit-%02u.ppm", phase);
+    snprintf(path, sizeof path, "build/iris-%02u.ppm", phase);
     FILE *out = fopen(path, "wb");
     assert(out);
     fprintf(out, "P6\n%u %u\n255\n", LCD_WIDTH, LCD_HEIGHT);
@@ -87,33 +119,116 @@ static void preview(unsigned phase)
     assert(!fclose(out));
 }
 
+typedef struct { unsigned frames, total, peak, windows; } Traffic;
+
+/* No traffic sample is taken on the initial draw or after a bus failure. */
+static void check_frame(IrisState *state, unsigned pos, uint32_t frame, Traffic *traffic)
+{
+    begin_frame(false);
+    assert(Iris_Draw(state, pos, frame));
+    assert(state->valid && state->pixels == sent);
+    if (traffic) {
+        if (sent >= AREA)
+            fprintf(stderr, "Iris detent %u frame %lu sent %u pixels\n",
+                    pos, (unsigned long)frame, sent);
+        assert(sent < AREA);
+        ++traffic->frames;
+        traffic->total += sent;
+        traffic->windows += windows;
+        if (sent > traffic->peak) traffic->peak = sent;
+    } else {
+        check_coverage();
+    }
+
+    begin_frame(true);
+    assert(Iris_Redraw(state));
+    check_coverage();
+    assert(!memcmp(image, reference, sizeof image));
+}
+
+static unsigned move_to(IrisState *state, unsigned pos, Traffic *moving)
+{
+    static Frame before;
+    unsigned steps = 0;
+    while (!Iris_AtTarget(state, pos)) {
+        assert(steps < 8);
+        memcpy(before, image, sizeof before);
+        unsigned start = state->position;
+        check_frame(state, pos, 0, moving);
+        assert(state->position != start && memcmp(before, image, sizeof image));
+        ++steps;
+    }
+    return steps;
+}
+
+static void report(const char *name, Traffic sample)
+{
+    assert(sample.frames && sample.total);
+    printf("Iris %s: %u frames, mean %.1f, max %u / %u pixels, mean %.1f windows\n",
+           name, sample.frames, (double)sample.total/sample.frames, sample.peak, AREA,
+           (double)sample.windows/sample.frames);
+}
+
 static void test_art(bool save)
 {
     assert(!BoardTest_LCD() && lcd_calls == 1);
     lcd_calls = 0;
     lcd_present = true;
     assert(BoardTest_LCD() && lcd_calls == 10);
-    static uint16_t previous[LCD_HEIGHT][LCD_WIDTH];
-    const size_t sky = ORBIT_HORIZON * sizeof image[0];
-    PanelState state = PANEL_INITIAL_STATE;
-    for (unsigned pos = 0; pos < PANEL_HUES; ++pos) {
-        assert(state.hue == pos);
-        assert(BoardTest_Art(state.hue, 2*pos) == ART_SCENE && first == 0);
-        assert(memcmp(previous, image, sky));
+
+    IrisState state = {0};
+    Traffic moving = {0}, idle = {0};
+    check_frame(&state, 0, 0, NULL);
+    assert(Iris_AtTarget(&state, 0));
+    /* Freeze animation time for reproducible preview files and dial checks. */
+    if (save) preview(0);
+    unsigned adjacent = 0;
+    for (unsigned pos = 1; pos < PANEL_HUES; ++pos) {
+        adjacent = move_to(&state, pos, &moving);
+        assert(adjacent > 1);
         if (save) preview(pos);
-        memcpy(previous, image, sizeof image);
-        assert(BoardTest_Art(state.hue, 2*pos+1) == ART_LAKE && first == ORBIT_HORIZON);
-        assert(!memcmp(previous, image, sky));
-        assert(memcmp(previous, image, sizeof image));
-        memcpy(previous, image, sizeof image);
-        assert(Orbit_Draw(pos, 2*pos+1, true) && !memcmp(previous, image, sizeof image));
-        Panel_Apply(&state, (InputEvent_t){ .delta = 1 });
     }
+    /* Both seam crossings take as many steps as a single adjacent click. */
+    assert(move_to(&state, 0, &moving) == adjacent);
+    assert(move_to(&state, 29, &moving) == adjacent);
+    assert(move_to(&state, 0, &moving) == adjacent);
+    assert(move_to(&state, 12, &moving) > 1);
+    assert(move_to(&state, 0, &moving) > 1);
+    begin_frame(false);
+    assert(Iris_Draw(&state, 0, 0) && !sent && !state.pixels);
+
+    /* Change the requested position on every frame, then let it settle. */
+    for (unsigned t = 1; t <= 60; ++t)
+        check_frame(&state, t <= 30 ? t%30 : (60-t)%30, t, &moving);
+    unsigned t = 61;
+    while (!Iris_AtTarget(&state, 0)) {
+        assert(t < 69);
+        check_frame(&state, 0, t++, &moving);
+    }
+    for (unsigned i = 0; i < 64; ++i) check_frame(&state, 0, t++, &idle);
+    report("moving", moving);
+    report("idle", idle);
+
+    begin_frame(false);
     fail = true;
-    assert(!BoardTest_Art(0, 60));
+    assert(!Iris_Draw(&state, 1, t) && !state.valid && sent);
     fail = false;
-    assert(BoardTest_Art(0, 61) && first == 0);
-    puts("PASS: LCD smoke screen, 30 orbit views, partial lake updates, failed frame retry");
+    check_frame(&state, 1, t, NULL);
+
+    begin_frame(false);
+    assert(BoardTest_Art(0, 0) == ART_SCENE && BoardTest_Pixels() == sent);
+    check_coverage();
+    begin_frame(false);
+    assert(BoardTest_Art(29, 1) == ART_FLOW && sent && sent < AREA);
+    assert(BoardTest_Pixels() == sent);
+    begin_frame(false);
+    fail = true;
+    assert(BoardTest_Art(12, 2) == ART_ERROR && sent);
+    fail = false;
+    begin_frame(false);
+    assert(BoardTest_Art(12, 3) == ART_SCENE && BoardTest_Pixels() == sent);
+    check_coverage();
+    puts("PASS: LCD smoke screen, 30 detents, differential frames vs full RGB565, retry");
 }
 
 int main(int argc, char **argv)

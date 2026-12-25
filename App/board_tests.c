@@ -3,7 +3,7 @@
 #include "colors.h"
 #include "led.h"
 #include "lcd.h"
-#include "orbit.h"
+#include "iris.h"
 
 /* SW3/SW5/SW6 select effects. SW4 selects a solid hue or toggles the LEDs. */
 void Panel_Apply(PanelState *s, InputEvent_t e)
@@ -76,11 +76,13 @@ bool BoardTest_LCD(void)
            LCD_FillRect(184, 125, 48, 10, COLOR_BLUE);
 }
 
+static IrisState art;
+
 ArtUpdate BoardTest_Art(unsigned detent, uint32_t frame)
 {
-    static unsigned previous;
-    bool whole = !frame || detent != previous;
-    if (!Orbit_Draw(detent, frame, whole)) return ART_ERROR;
-    previous = detent;
-    return whole ? ART_SCENE : ART_LAKE;
+    bool whole = !art.valid;
+    if (!Iris_Draw(&art, detent, frame)) return ART_ERROR;
+    return whole ? ART_SCENE : ART_FLOW;
 }
+
+uint32_t BoardTest_Pixels(void) { return art.pixels; }
