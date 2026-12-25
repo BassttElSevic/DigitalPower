@@ -1,7 +1,10 @@
 #include "lcd.h"
 #include "lcd_spi.h"
 
+_Static_assert(LCD_MADCTL == 0x70 || LCD_MADCTL == 0xa0, "Use a landscape orientation");
+
 static bool ready;
+static uint16_t block[LCD_WIDTH];
 
 static bool command(uint8_t reg, const uint8_t *args, size_t count)
 {
@@ -10,61 +13,60 @@ static bool command(uint8_t reg, const uint8_t *args, size_t count)
 
 bool LCD_Init(void)
 {
-    /* Portrait orientation and panel-specific tuning: TB147-01-08-B
-     * vendor demo TFT-147-HSD-ST7789-4WSPI-STM32/User/main.c, mode 1. */
-    static const struct {
-        uint8_t reg, count, bytes[14];
-    } setup[] = {
-        {0x36, 1, {0xc0}}, {0x3a, 1, {0x05}},
-        {0xb2, 5, {12,12,0,0x33,0x33}}, {0xb7, 1, {0x35}},
-        {0xbb, 1, {0x35}}, {0xc0, 1, {0x2c}}, {0xc2, 1, {1}},
-        {0xc3, 1, {0x13}}, {0xc4, 1, {0x20}}, {0xc6, 1, {0x0f}},
-        {0xd0, 2, {0xa4,0xa1}}, {0xd6, 1, {0xa1}},
-        {0xe0, 14, {0xf0,0,4,4,4,5,0x29,0x33,0x3e,0x38,0x12,0x12,0x28,0x30}},
-        {0xe1, 14, {0xf0,7,10,13,11,7,0x28,0x33,0x3e,0x36,0x14,0x14,0x29,0x32}},
-        {0x21, 0, {0}}, {0x29, 0, {0}}
+    /* TB147-01-08-B vendor demo TFT-147-HSD-ST7789-4WSPI-STM32/User/main.c,
+     * modes 2 and 3. Store each command as register, length, then parameters. */
+    static const uint8_t setup[] = {
+        0x36, 1, LCD_MADCTL,  0x3a, 1, 0x05,
+        0xb2, 5, 12,12,0,0x33,0x33,  0xb7, 1, 0x35,
+        0xbb, 1, 0x35,  0xc0, 1, 0x2c,  0xc2, 1, 1,
+        0xc3, 1, 0x13,  0xc4, 1, 0x20,  0xc6, 1, 0x0f,
+        0xd0, 2, 0xa4,0xa1,  0xd6, 1, 0xa1,
+        0xe0, 14, 0xf0,0,4,4,4,5,0x29,0x33,0x3e,0x38,0x12,0x12,0x28,0x30,
+        0xe1, 14, 0xf0,7,10,13,11,7,0x28,0x33,0x3e,0x36,0x14,0x14,0x29,0x32,
+        0x21, 0,  0x29, 0
     };
     ready = false;
     LCD_BusInit();
     if (!command(0x11, NULL, 0)) return false;
     LCD_WaitMs(120);
-    for (unsigned i = 0; i < sizeof setup / sizeof setup[0]; ++i)
-        if (!command(setup[i].reg, setup[i].bytes, setup[i].count)) return false;
+    for (unsigned i = 0; i < sizeof setup; ) {
+        unsigned count = setup[i+1];
+        if (!command(setup[i], &setup[i+2], count)) return false;
+        i += 2 + count;
+    }
     ready = true;
     return true;
 }
 
 static bool window(unsigned x, unsigned y, unsigned w, unsigned h)
 {
-    /* The 172 active columns are centered in the controller's 240 columns. */
-    x += 34;
-    unsigned last = y + h - 1;
-    const uint8_t cols[] = {0, x, 0, x+w-1};
-    const uint8_t rows[] = {y >> 8, y, last >> 8, last};
+    if (!ready || !w || !h || x >= LCD_WIDTH || y >= LCD_HEIGHT ||
+        w > LCD_WIDTH-x || h > LCD_HEIGHT-y) return false;
+    /* MADCTL.MV moves the panel's 34-column offset to logical Y. */
+    y += 34;
+    unsigned last = x + w - 1;
+    const uint8_t cols[] = {x >> 8, x, last >> 8, last};
+    const uint8_t rows[] = {0, y, 0, y+h-1};
     return command(0x2a, cols, 4) && command(0x2b, rows, 4) && command(0x2c, NULL, 0);
-}
-
-static uint16_t rgb565(uint32_t rgb)
-{
-    return ((rgb >> 8) & 0xf800U) | ((rgb >> 5) & 0x07e0U) | ((rgb >> 3) & 0x001fU);
 }
 
 bool LCD_FillRect(unsigned x, unsigned y, unsigned w, unsigned h, uint32_t color)
 {
-    if (!ready || !w || !h || x >= LCD_WIDTH || y >= LCD_HEIGHT ||
-        w > LCD_WIDTH-x || h > LCD_HEIGHT-y || !window(x, y, w, h)) return false;
-    uint16_t pixel = rgb565(color);
-    uint8_t block[64];
-    unsigned remaining = w * h * 2U;
-    unsigned count = remaining < sizeof block ? remaining : sizeof block;
-    for (unsigned i = 0; i < count; i += 2) {
-        block[i] = pixel >> 8;
-        block[i+1] = pixel;
-    }
-    while (remaining) {
-        if (remaining < count) count = remaining;
-        if (!LCD_BusWrite(true, block, count)) return false;
-        remaining -= count;
+    if (!window(x, y, w, h)) return false;
+    block[0] = LCD_RGB565(color);
+    return LCD_BusPixels(block, w*h, true);
+}
+
+bool LCD_Render(unsigned x, unsigned y, unsigned w, unsigned h, LCD_RowFn render, void *ctx)
+{
+    if (!render || !window(x, y, w, h)) return false;
+    unsigned rows = LCD_WIDTH / w;
+    while (h) {
+        if (rows > h) rows = h;
+        for (unsigned i = 0; i < rows; ++i)
+            render(block + i*w, x, y++, w, ctx);
+        if (!LCD_BusPixels(block, rows*w, false)) return false;
+        h -= rows;
     }
     return true;
 }
@@ -128,25 +130,41 @@ static const uint8_t *glyph(char c)
     return font['?'-' '];
 }
 
+typedef struct {
+    const char *text;
+    unsigned top, scale;
+    uint16_t ink, paper;
+} Text;
+
+static void draw_text_row(uint16_t *dst, unsigned x, unsigned y, unsigned count, void *ctx)
+{
+    (void)x;
+    const Text *t = ctx;
+    unsigned row = (y - t->top) / t->scale;
+    unsigned pos = 0;
+    for (const char *p = t->text; pos < count; ++p) {
+        unsigned bits = row < 7 ? glyph(*p)[row] : 0;
+        for (unsigned col = 0; col < 6; ++col) {
+            uint16_t color = bits & (16U >> col) ? t->ink : t->paper;
+            for (unsigned i = 0; i < t->scale; ++i) dst[pos++] = color;
+        }
+    }
+}
+
+bool LCD_DrawStringScaled(unsigned x, unsigned y, const char *text, uint32_t fg, uint32_t bg,
+                          unsigned scale)
+{
+    if (!text || !scale || scale > LCD_HEIGHT/8) return false;
+    unsigned w = 0;
+    for (const char *p = text; *p; ++p) {
+        w += 6 * scale;
+        if (w > LCD_WIDTH) return false;
+    }
+    Text t = {text, y, scale, LCD_RGB565(fg), LCD_RGB565(bg)};
+    return LCD_Render(x, y, w, 8 * scale, draw_text_row, &t);
+}
+
 bool LCD_DrawString(unsigned x, unsigned y, const char *text, uint32_t fg, uint32_t bg)
 {
-    if (!ready || !text || !*text || x >= LCD_WIDTH || y > LCD_HEIGHT-8) return false;
-    for (unsigned n = 0; text[n]; ++n)
-        if (n >= (LCD_WIDTH-x)/6) return false;
-    uint16_t ink = rgb565(fg), paper = rgb565(bg);
-    for (; *text; ++text, x += 6) {
-        const uint8_t *rows = glyph(*text);
-        uint8_t data[6*8*2];
-        unsigned i = 0;
-        for (unsigned row = 0; row < 8; ++row) {
-            for (unsigned col = 0; col < 6; ++col) {
-                bool on = row < 7 && col < 5 && (rows[row] & (16U >> col));
-                uint16_t pixel = on ? ink : paper;
-                data[i++] = pixel >> 8;
-                data[i++] = pixel;
-            }
-        }
-        if (!window(x, y, 6, 8) || !LCD_BusWrite(true, data, sizeof data)) return false;
-    }
-    return true;
+    return LCD_DrawStringScaled(x, y, text, fg, bg, 1);
 }

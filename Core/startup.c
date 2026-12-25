@@ -7,6 +7,9 @@ int main(void);
 extern uint32_t _estack, _sidata, _sdata, _edata, _sbss, _ebss;
 void Reset_Handler(void);
 void USART1_IRQHandler(void);
+#if WITH_LCD
+void DMA1_Stream4_IRQHandler(void);
+#endif
 void vPortSVCHandler(void);
 void xPortPendSVHandler(void);
 void xPortSysTickHandler(void);
@@ -19,7 +22,13 @@ const uintptr_t vectors[16 + FMPI2C1_ER_IRQn + 1] = {
     [12 ... 13] = (uintptr_t)System_Halt,
     [14] = (uintptr_t)xPortPendSVHandler,
     [15] = (uintptr_t)xPortSysTickHandler,
+#if WITH_LCD
+    [16 ... 16 + DMA1_Stream4_IRQn - 1] = (uintptr_t)System_Halt,
+    [16 + DMA1_Stream4_IRQn] = (uintptr_t)DMA1_Stream4_IRQHandler,
+    [16 + DMA1_Stream4_IRQn + 1 ... 16 + USART1_IRQn - 1] = (uintptr_t)System_Halt,
+#else
     [16 ... 16 + USART1_IRQn - 1] = (uintptr_t)System_Halt,
+#endif
     [16 + USART1_IRQn] = (uintptr_t)USART1_IRQHandler,
     [16 + USART1_IRQn + 1 ... 16 + FMPI2C1_ER_IRQn] = (uintptr_t)System_Halt
 };

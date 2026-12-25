@@ -42,7 +42,9 @@ try {
             $api = (Get-Content Config/flash_api.txt -Raw).Trim() -split '\s+'
             $retain = foreach ($symbol in $api) { "-Wl,--require-defined=$symbol" }
         }
-        & arm-none-eabi-gcc @flags $link "-DCV6=$power" "-DWITH_LCD=$lcd" @src @retain "-Wl,-Map=build/$name.map" -o "build/$name.elf"
+        # The SRAM art test trades code size for scanline throughput.
+        $optimization = if ($lcd) { '-O2' } else { '-Os' }
+        & arm-none-eabi-gcc @flags $optimization $link "-DCV6=$power" "-DWITH_LCD=$lcd" @src @retain "-Wl,-Map=build/$name.map" -o "build/$name.elf"
         if ($LASTEXITCODE) { throw "Compilation failed for $name" }
         & arm-none-eabi-objcopy -O binary "build/$name.elf" "build/$name.bin"
         if ($LASTEXITCODE) { throw "Binary export failed." }

@@ -3,6 +3,7 @@
 #include "colors.h"
 #include "led.h"
 #include "lcd.h"
+#include "orbit.h"
 
 /* SW3/SW5/SW6 select effects. SW4 selects a solid hue or toggles the LEDs. */
 void Panel_Apply(PanelState *s, InputEvent_t e)
@@ -62,12 +63,24 @@ bool Panel_Show(PanelState *shown, PanelState next)
     return true;
 }
 
-/* Optional LCD smoke test, called only by the display task. */
+/* First exercise a full-screen solid DMA transfer, text and RGB order. */
 bool BoardTest_LCD(void)
 {
-    return LCD_Init() && LCD_Clear(COLOR_BLACK) &&
-           LCD_DrawString(8, 12, "DigitalPower", COLOR_WHITE, COLOR_BLACK) &&
-           LCD_FillRect(8, 40, 52, 24, COLOR_PINK) &&
-           LCD_FillRect(60, 40, 52, 24, COLOR_PURPLE) &&
-           LCD_FillRect(112, 40, 52, 24, COLOR_BLUE);
+    if (!LCD_Init() || !LCD_Clear(COLOR_BLACK)) return false;
+    for (unsigned i = 0; i < 4; ++i)
+        if (!LCD_DrawDigit(80 + i*LCD_DIGIT_WIDTH, 21, "7789"[i], COLOR_WHITE, COLOR_BLACK))
+            return false;
+    return LCD_DrawStringScaled(88, 94, "DigitalPower", COLOR_WHITE, COLOR_BLACK, 2) &&
+           LCD_FillRect(88, 125, 48, 10, COLOR_RED) &&
+           LCD_FillRect(136, 125, 48, 10, COLOR_GREEN) &&
+           LCD_FillRect(184, 125, 48, 10, COLOR_BLUE);
+}
+
+ArtUpdate BoardTest_Art(unsigned detent, uint32_t frame)
+{
+    static unsigned previous;
+    bool whole = !frame || detent != previous;
+    if (!Orbit_Draw(detent, frame, whole)) return ART_ERROR;
+    previous = detent;
+    return whole ? ART_SCENE : ART_LAKE;
 }

@@ -31,7 +31,7 @@ void App_Init(void)
     const bool start_inputs  = true;
     const bool start_leds    = true;
     const bool start_can     = false;
-    const bool start_lcd     = WITH_LCD;  /* false until the screen is fitted */
+    const bool start_lcd     = WITH_LCD;
     const bool start_power   = CV6;       /* false in panel-flash */
 
     if (start_console || start_power) UART_Init();

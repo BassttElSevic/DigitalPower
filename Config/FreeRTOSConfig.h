@@ -22,6 +22,7 @@
 #define INCLUDE_vTaskSuspend                1
 #define INCLUDE_vTaskDelay                  1
 #define INCLUDE_vTaskDelayUntil             1
+#define INCLUDE_xTaskGetCurrentTaskHandle   1
 
 void System_Halt(void) __attribute__((noreturn));
 #define configASSERT(x) do { if (!(x)) System_Halt(); } while (0)

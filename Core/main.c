@@ -42,23 +42,22 @@ void panel_task(void *unused)
         InputEvent_t event;
         for (unsigned i = 0; i < INPUT_QUEUE_DEPTH && InputEvents_Take(&event); ++i) {
             Panel_Apply(&state, event);
+#if WITH_LCD
+            if (event.delta) Display_Select(state.hue);
+#endif
             if (logging) Console_Input(event);
         }
         if (leds && !Panel_Show(&shown, state)) ++led_errors;
         if (logging) {
             Console_Flush();
-            if (frames++ % 100 == 0)
+            if (frames++ % 100 == 0) {
                 Console_Status(state.manual ? PANEL_MANUAL : state.effect,
                                state.enabled ? 100 : 0, led_errors);
+#if WITH_LCD
+                Display_Report();
+#endif
+            }
         }
         vTaskDelayUntil(&last, pdMS_TO_TICKS(LED_EFFECT_PERIOD_MS));
     }
-}
-
-void lcd_task(void *unused)
-{
-    (void)unused;
-    bool ok = BoardTest_LCD();
-    Console_Post(ok ? "LCD SPI OK\r\n" : "LCD SPI ERROR\r\n");
-    for (;;) vTaskSuspend(NULL);
 }

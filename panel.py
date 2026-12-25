@@ -23,6 +23,7 @@ KNOWN_SECTORS = {
     "3568119eae7545428455b2bf0230b157ca6e1e892be73f729f83e5413d8c45c4",  # 5976d46
 }
 BLANK = b"\xff" * board.SECTOR_SIZE
+LCD_IMAGE_SIZE = 64 * 1024  # Core/sram.ld IMAGE, ending before RAM at 0x20018000.
 
 
 def image(name):
@@ -38,6 +39,8 @@ def image(name):
         if copy.read_bytes() != data:
             raise RuntimeError("Panel ELF and binary differ")
     symbols = subprocess.check_output(["arm-none-eabi-nm", elf], text=True)
+    lookup = {parts[2]: int(parts[0], 16) for line in symbols.splitlines()
+              if len(parts := line.split()) == 3 and parts[1] in ("T", "t")}
     forbidden = ("MP2984_", "INA236_", "I2C", "Power_", "Telemetry_", "power_task")
     if name == "panel-flash":
         reachable = subprocess.check_output(["arm-none-eabi-nm", HERE / "build/panel-reachable.elf"], text=True)
@@ -45,23 +48,26 @@ def image(name):
             raise RuntimeError("Power task or power call reachable from panel")
         required = set((HERE / "Config/flash_api.txt").read_text("ascii").split())
         required.update(("main", "App_Init", "scan_task", "panel_task", "Panel_Apply", "Panel_Show"))
-        defined = {parts[2] for line in symbols.splitlines()
-                   if len(parts := line.split()) == 3 and parts[1] in ("T", "t")}
-        if required - defined:
-            raise RuntimeError(f"Missing functions: {required - defined}")
+        missing = required - lookup.keys()
+        if missing:
+            raise RuntimeError(f"Missing functions: {missing}")
     elif any(word in symbols for word in forbidden) or b"CV6" in data:
         raise RuntimeError("Unexpected power code in panel image")
-    if not 256 < len(data) <= board.SECTOR_SIZE or len(data) % 4 or b"PANEL_RTOS" not in data:
+    limit = LCD_IMAGE_SIZE if name == "panel-lcd" else board.SECTOR_SIZE
+    if not 256 < len(data) <= limit or len(data) % 4 or b"PANEL_RTOS" not in data:
         raise RuntimeError("Not a panel image")
     vectors = struct.unpack_from("<54I", data)
     if vectors[0] != 0x20040000:
         raise RuntimeError("Wrong stack top")
-    lookup = {line.split()[-1]: int(line.split()[0], 16) for line in symbols.splitlines()
-              if len(line.split()) == 3}
-    for i, handler in ((1, "Reset_Handler"), (11, "vPortSVCHandler"), (14, "xPortPendSVHandler"),
-                       (15, "xPortSysTickHandler"), (53, "USART1_IRQHandler")):
+    handlers = [(1, "Reset_Handler"), (11, "vPortSVCHandler"), (14, "xPortPendSVHandler"),
+                (15, "xPortSysTickHandler"), (53, "USART1_IRQHandler")]
+    if name == "panel-lcd":
+        if "lcd_task" not in lookup:
+            raise RuntimeError("Missing lcd_task")
+        handlers.append((16 + 15, "DMA1_Stream4_IRQHandler"))  # DMA1_Stream4_IRQn = 15
+    for i, handler in handlers:
         pc = vectors[i]
-        if not (pc & 1 and base < pc < base + len(data) and pc - 1 == lookup[handler]):
+        if not (pc & 1 and base < pc < base + len(data) and pc - 1 == lookup.get(handler)):
             raise RuntimeError(f"Wrong {handler} vector")
     print(name, len(data), hashlib.sha256(data).hexdigest(), flush=True)
     return data
@@ -97,11 +103,14 @@ def flash(port, data, before):
     print("Full sector 0 verified", flush=True)
 
 
-def monitor(port, reports=5):
+def monitor(port, reports=5, *, lcd=False):
     port.timeout = 1.25
     start = time.monotonic()
     last = None
     count = 0
+    spi_ok = art_ready = False
+    last_frames = None
+    advances = 0
     while time.monotonic() - start < reports + 4:
         line = port.read_until(b"\n", size=128)
         if not line:
@@ -109,17 +118,33 @@ def monitor(port, reports=5):
         print(f"+{time.monotonic()-start:.3f}s {line!r}", flush=True)
         if b"ERROR" in line:
             raise RuntimeError("Device error")
-        if not line.startswith(b"PANEL "):
+        if lcd and line.rstrip() == b"LCD SPI OK":
+            spi_ok = True
+        elif lcd and line.rstrip() == b"ART READY":
+            art_ready = True
+        elif lcd and line.startswith(b"ART "):
+            phase, frames = map(int, line.split()[1:])
+            if not (0 <= phase < 30 and 0 <= frames < 2**32):
+                raise RuntimeError("Invalid art status")
+            if last_frames is not None:
+                if frames <= last_frames:
+                    raise RuntimeError("Art frame counter stalled or reset")
+                advances += 1
+            last_frames = frames
+        elif line.startswith(b"PANEL "):
+            effect, level, lost, errors, scans = map(int, line.split()[1:])
+            if not (0 <= effect <= 3 and 0 <= level <= 100 and lost == errors == 0):
+                raise RuntimeError("Panel status failure")
+            if last is not None and not 980 <= (scans - last) % 2**32 <= 1020:
+                raise RuntimeError("Unexpected input scan cadence")
+            last = scans
+            count += 1
+        else:
             continue
-        effect, level, lost, errors, scans = map(int, line.split()[1:])
-        if not (0 <= effect <= 3 and 0 <= level <= 100 and lost == errors == 0):
-            raise RuntimeError("Panel status failure")
-        if last is not None and not 980 <= (scans - last) % 2**32 <= 1020:
-            raise RuntimeError("Unexpected input scan cadence")
-        last = scans
-        count += 1
-        if count >= reports:
+        if count >= reports and (not lcd or (spi_ok and art_ready and advances >= 2)):
             return
+    if lcd and count >= reports:
+        raise RuntimeError(f"Incomplete LCD startup: SPI OK={spi_ok}, ART READY={art_ready}, advances={advances}")
     raise RuntimeError("No continuous panel heartbeat")
 
 
@@ -153,7 +178,7 @@ def main():
             port.parity = "N"
         else:
             cv.load_sram(port, data)
-        monitor(port)
+        monitor(port, lcd=args.action == "lcd")
 
 
 if __name__ == "__main__":

@@ -7,9 +7,9 @@ try {
     $tests = [ordered]@{
         input = @('Drivers/Input/input.c')
         led = @('Drivers/LED/led.c','Drivers/LED/led_effect.c')
-        panel = @('App/board_tests.c','Drivers/LED/led.c','Drivers/LED/led_effect.c')
+        panel = @('App/board_tests.c','App/orbit.c','Drivers/LED/led.c','Drivers/LED/led_effect.c')
         can = @('Drivers/CAN/can_codec.c')
-        lcd = @('Drivers/LCD/lcd.c')
+        lcd = @('Drivers/LCD/lcd.c','Drivers/LCD/lcd_digit.c')
         ina = @('Drivers/INA236/ina236.c')
         power = @('Drivers/INA236/ina236.c','Drivers/MP2984/mp2984.c','Services/power.c')
     }
